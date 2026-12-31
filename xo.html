@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>إكس أو</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  body{margin:0;background:#111;color:#eee;font-family:sans-serif;text-align:center;user-select:none}
+  #board{direction:ltr;display:grid;grid-template-columns:repeat(3,1fr);gap:8px;width:min(90vw,55vh);margin:16px auto}
+  #board button{aspect-ratio:1;font-size:min(16vw,10vh);border:0;border-radius:14px;background:#22222a;color:#fff;padding:0}
+  #board button.x{color:#e5484d}
+  #board button.o{color:#58a6ff}
+  #board button.win{background:#3a3a1f}
+  #again{font-size:18px;padding:12px 28px;border:0;border-radius:12px;background:#2a2a31;color:#fff}
+</style>
+</head>
+<body>
+<h2>❌⭕ إكس أو</h2>
+<p>إنت: <span id="w">0</span> | البوت: <span id="l">0</span> | تعادل: <span id="d">0</span></p>
+<h3 id="msg"></h3>
+<div id="board"></div>
+<button id="again">لعبة جديدة</button>
+<script>
+const LINES = [[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
+const $ = id => document.getElementById(id);
+const score = { w: 0, l: 0, d: 0 };
+const cells = [];
+let b, over, waiting, timer;
+
+const winLine = () => LINES.find(([a, c, d]) => b[a] && b[a] === b[c] && b[a] === b[d]);
+
+function draw() {
+  cells.forEach((el, i) => {
+    el.textContent = b[i] === 'x' ? '✕' : b[i] === 'o' ? '◯' : '';
+    el.className = b[i];
+  });
+}
+function check() {
+  const line = winLine();
+  if (!line && b.some(v => !v)) return false;
+  over = true;
+  const key = !line ? 'd' : b[line[0]] === 'x' ? 'w' : 'l';
+  if (line) line.forEach(i => cells[i].classList.add('win'));
+  $(key).textContent = ++score[key];
+  $('msg').textContent = { w: '🎉 كسبت!', l: '🤖 البوت كسب', d: '🤝 تعادل' }[key];
+  return true;
+}
+function botMove() {
+  const free = b.map((v, i) => v ? -1 : i).filter(i => i >= 0);
+  const finds = m => free.find(i => LINES.some(l => l.includes(i) && l.every(j => j === i || b[j] === m)));
+  let pick = finds('o');
+  if (pick === undefined) pick = finds('x');
+  // أحياناً بيغلط عشان تعرف تكسبه
+  if (pick === undefined) pick = !b[4] && Math.random() < 0.6 ? 4 : free[Math.random() * free.length | 0];
+  b[pick] = 'o';
+}
+function play(i) {
+  if (over || waiting || b[i]) return;
+  b[i] = 'x'; draw();
+  if (check()) return;
+  waiting = true;
+  $('msg').textContent = 'دور البوت...';
+  timer = setTimeout(() => {
+    botMove(); draw(); waiting = false;
+    if (!check()) $('msg').textContent = 'دورك ✕';
+  }, 350);
+}
+function reset() {
+  clearTimeout(timer);
+  b = Array(9).fill(''); over = waiting = false;
+  $('msg').textContent = 'دورك ✕';
+  draw();
+}
+for (let i = 0; i < 9; i++) {
+  const el = document.createElement('button');
+  el.onclick = () => play(i);
+  $('board').appendChild(el);
+  cells.push(el);
+}
+$('again').onclick = reset;
+const app = window.Telegram && window.Telegram.WebApp;
+if (app) { app.ready(); app.expand(); }
+reset();
+</script>
+</body>
+</html>
