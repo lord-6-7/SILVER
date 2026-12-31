@@ -5,87 +5,158 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
 <title>لعبة الثعبان</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lalezar&display=swap">
 <style>
-  body{margin:0;background:#111;color:#eee;font-family:sans-serif;text-align:center;touch-action:none;user-select:none}
-  canvas{width:min(92vw,60vh);height:min(92vw,60vh);background:#1b1b1f;border-radius:12px}
-  .pad{direction:ltr;display:grid;grid-template-columns:repeat(3,72px);gap:6px;justify-content:center;margin-top:10px}
-  button{height:52px;font-size:22px;border:0;border-radius:12px;background:#2a2a31;color:#fff}
+  /* شكل الموبايل القديم */
+  :root{--body:#263352;--lcd:#b5c77a;--ink:#26301a;--key:#e9e4d4;--boost:#ffb000}
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  body{margin:0;background:var(--body);color:var(--key);font-family:Lalezar,sans-serif;text-align:center;user-select:none;touch-action:none;padding:12px}
+  .screen{background:var(--lcd);color:var(--ink);width:min(94vw,56vh);margin:0 auto;padding:8px;border-radius:14px;border:6px solid #151d31}
+  .bar{display:flex;justify-content:space-between;font-size:20px;padding:0 2px 4px}
+  canvas{display:block;width:100%;aspect-ratio:1;border:2px solid var(--ink)}
+  #info{font-size:18px;min-height:30px;padding-top:4px}
+  .pad{direction:ltr;display:grid;grid-template-columns:repeat(3,76px);grid-auto-rows:54px;gap:6px;justify-content:center;margin-top:12px}
+  button{font:inherit;font-size:22px;border:0;border-radius:16px;background:var(--key);color:var(--body);box-shadow:0 4px 0 #8f8a7c}
+  button:active{transform:translateY(3px);box-shadow:0 1px 0 #8f8a7c}
+  #again{position:fixed;left:14px;bottom:calc(14px + env(safe-area-inset-bottom,0px));width:44px;height:44px;border-radius:50%;padding:0;background:#e8735a;color:#fff;box-shadow:0 3px 0 #9c4636}
 </style>
 </head>
 <body>
-<h3>🐍 النقاط: <span id="score">0</span></h3>
-<canvas id="c" width="400" height="400"></canvas>
+<div class="screen">
+  <div class="bar"><span>النقاط <span id="score">0</span></span><span>أعلى <span id="best">0</span></span></div>
+  <canvas id="c" width="400" height="400"></canvas>
+  <div id="info"></div>
+</div>
 <div class="pad">
   <span></span><button data-d="0,-1">▲</button><span></span>
-  <button data-d="-1,0">◀</button><button id="again">↻</button><button data-d="1,0">▶</button>
+  <button data-d="-1,0">◀</button><span></span><button data-d="1,0">▶</button>
   <span></span><button data-d="0,1">▼</button><span></span>
 </div>
+<button id="again" aria-label="لعبة جديدة">↻</button>
 <script>
-const N = 20, S = 20;
-const ctx = document.getElementById('c').getContext('2d');
-let snake, dir, next, food, score, over;
+const N = 18, S = 400 / N;
+const START = 240, FASTEST = 85, STEP_UP = 7; // زمن الخطوة بالمللي ثانية
+const BOOST_EVERY = 5, BOOST_LIFE = 45;       // عمر الـ boost بالخطوات
+const $ = id => document.getElementById(id);
+const ctx = $('c').getContext('2d');
+let snake, dir, queue, food, boost, boostLeft, score, eaten, speed, state, timer, note;
+let best = 0;
+try { best = Number(localStorage.getItem('snake-best')) || 0; } catch (e) {}
 
-function place() {
-  do food = [Math.random() * N | 0, Math.random() * N | 0];
-  while (snake.some(([x, y]) => x === food[0] && y === food[1]));
+const same = (a, b) => a && b && a[0] === b[0] && a[1] === b[1];
+function freeCell() {
+  const free = [];
+  for (let x = 0; x < N; x++) for (let y = 0; y < N; y++) {
+    const p = [x, y];
+    if (!snake.some(s => same(s, p)) && !same(p, food) && !same(p, boost)) free.push(p);
+  }
+  return free.length ? free[Math.random() * free.length | 0] : null;
 }
 function reset() {
-  snake = [[10, 10], [9, 10], [8, 10]];
-  dir = next = [1, 0];
-  score = 0; over = false;
-  document.getElementById('score').textContent = 0;
-  place(); draw();
-}
-function turn(x, y) {
-  if (x !== -dir[0] || y !== -dir[1]) next = [x, y];
-}
-function draw() {
-  ctx.clearRect(0, 0, 400, 400);
-  ctx.fillStyle = '#e5484d';
-  ctx.fillRect(food[0] * S + 2, food[1] * S + 2, S - 4, S - 4);
-  snake.forEach(([x, y], i) => {
-    ctx.fillStyle = i ? '#3fb950' : '#7ee787';
-    ctx.fillRect(x * S + 1, y * S + 1, S - 2, S - 2);
-  });
-  if (over) {
-    ctx.fillStyle = '#fff'; ctx.font = '28px sans-serif'; ctx.textAlign = 'center';
-    ctx.fillText('خسرت! اضغط ↻', 200, 200);
-  }
-}
-function step() {
-  if (over) return;
-  dir = next;
-  const head = [snake[0][0] + dir[0], snake[0][1] + dir[1]];
-  const eat = head[0] === food[0] && head[1] === food[1];
-  const body = eat ? snake : snake.slice(0, -1);
-  if (head.some(v => v < 0 || v >= N) || body.some(([x, y]) => x === head[0] && y === head[1])) {
-    over = true; return draw();
-  }
-  snake.unshift(head);
-  if (eat) { document.getElementById('score').textContent = ++score; place(); } else snake.pop();
+  clearTimeout(timer);
+  snake = [[5, 9], [4, 9], [3, 9]];
+  dir = [1, 0]; queue = [];
+  food = boost = null; boostLeft = 0;
+  score = eaten = 0; speed = START; state = 'ready'; note = '';
+  food = freeCell();
   draw();
 }
-document.querySelectorAll('[data-d]').forEach(b => b.onpointerdown = () => turn(...b.dataset.d.split(',').map(Number)));
-document.getElementById('again').onclick = reset;
+function turn(x, y) {
+  if (state === 'over' || state === 'win') return;
+  const last = queue.length ? queue[queue.length - 1] : dir;
+  // مايلفش على نفسه، وبنحفظ ضغطتين ورا بعض
+  if (!(x === -last[0] && y === -last[1]) && !(x === last[0] && y === last[1]) && queue.length < 2) queue.push([x, y]);
+  if (state === 'ready') { state = 'run'; loop(); }
+}
+function loop() {
+  clearTimeout(timer);
+  timer = setTimeout(() => { step(); if (state === 'run') loop(); }, speed);
+}
+function end(how) {
+  state = how;
+  clearTimeout(timer);
+  draw();
+}
+function step() {
+  if (state !== 'run') return;
+  if (queue.length) dir = queue.shift();
+  const head = [snake[0][0] + dir[0], snake[0][1] + dir[1]];
+  const ate = same(head, food);
+  const body = ate ? snake : snake.slice(0, -1); // الديل بيتحرك فمكانه فاضي
+  if (head.some(v => v < 0 || v >= N) || body.some(p => same(p, head))) return end('over');
+  snake.unshift(head);
+  note = '';
+  if (boost && same(head, boost)) {
+    score *= 2; boost = null; note = '⚡ نقاطك اتضاعفت!';
+  } else if (boost && --boostLeft <= 0) boost = null;
+  if (ate) {
+    score++; eaten++;
+    speed = Math.max(FASTEST, speed - STEP_UP);
+    food = null;
+    food = freeCell();
+    if (eaten % BOOST_EVERY === 0) { boost = freeCell(); boostLeft = BOOST_LIFE; }
+  } else snake.pop();
+  if (score > best) { best = score; try { localStorage.setItem('snake-best', best); } catch (e) {} }
+  if (!food) return end('win');
+  draw();
+}
+function cell(p, pad, color) {
+  ctx.fillStyle = color;
+  ctx.fillRect(p[0] * S + pad, p[1] * S + pad, S - pad * 2, S - pad * 2);
+}
+function draw() {
+  $('score').textContent = score;
+  $('best').textContent = best;
+  ctx.clearRect(0, 0, 400, 400);
+  snake.forEach((p, i) => cell(p, 1.5, '#26301a'));
+  cell(snake[0], 7, '#b5c77a'); // عين الراس
+  if (food) { cell(food, 3, '#26301a'); cell(food, 7, '#c4432f'); }
+  if (boost) {
+    ctx.fillStyle = '#ffb000';
+    ctx.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const r = i % 2 ? S * 0.25 : S * 0.6, a = i * Math.PI / 5 - Math.PI / 2;
+      ctx.lineTo(boost[0] * S + S / 2 + r * Math.cos(a), boost[1] * S + S / 2 + r * Math.sin(a));
+    }
+    ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = '#26301a'; ctx.lineWidth = 2; ctx.stroke();
+  }
+  $('info').textContent =
+    state === 'ready' ? 'اضغط سهم أو اسحب عشان تبدأ' :
+    state === 'over' ? 'خسرت! اضغط ↻' :
+    state === 'win' ? '🏆 ملّيت الشاشة كلها!' :
+    state === 'pause' ? 'متوقفة، اضغط سهم تكمل' :
+    boost ? '⭐ الحق النجمة تضاعف نقاطك (' + boostLeft + ')' :
+    note || 'النجمة بعد ' + (BOOST_EVERY - eaten % BOOST_EVERY);
+}
+function press(x, y) {
+  if (state === 'pause') { state = 'run'; loop(); }
+  turn(x, y);
+}
+document.querySelectorAll('[data-d]').forEach(b => b.onpointerdown = () => press(...b.dataset.d.split(',').map(Number)));
+$('again').onclick = reset;
 const keys = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] };
-onkeydown = e => keys[e.key] && turn(...keys[e.key]);
-let start;
-const c = document.getElementById('c');
-c.ontouchstart = e => start = e.touches[0];
-c.ontouchend = e => {
-  const t = e.changedTouches[0], dx = t.clientX - start.clientX, dy = t.clientY - start.clientY;
-  if (Math.max(Math.abs(dx), Math.abs(dy)) < 20) return;
-  Math.abs(dx) > Math.abs(dy) ? turn(Math.sign(dx), 0) : turn(0, Math.sign(dy));
+onkeydown = e => keys[e.key] && press(...keys[e.key]);
+// السحب بيلف أول ما صباعك يتحرك
+let from = null;
+ontouchstart = e => from = e.touches[0];
+ontouchmove = e => {
+  if (!from) return;
+  const t = e.touches[0], dx = t.clientX - from.clientX, dy = t.clientY - from.clientY;
+  if (Math.max(Math.abs(dx), Math.abs(dy)) < 24) return;
+  Math.abs(dx) > Math.abs(dy) ? press(Math.sign(dx), 0) : press(0, Math.sign(dy));
+  from = t;
 };
-// تطبيق مصغر: ملء الشاشة، والسحب لتحت مايقفلش اللعبة
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && state === 'run') { state = 'pause'; clearTimeout(timer); draw(); }
+});
 const app = window.Telegram && window.Telegram.WebApp;
 if (app) {
-  app.ready();
-  app.expand();
+  app.ready(); app.expand();
   if (app.disableVerticalSwipes) app.disableVerticalSwipes();
+  if (app.setHeaderColor) app.setHeaderColor('#263352');
 }
 reset();
-setInterval(step, 140);
 </script>
 </body>
 </html>
