@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>لعبة الثعبان</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  body{margin:0;background:#111;color:#eee;font-family:sans-serif;text-align:center;touch-action:none;user-select:none}
+  canvas{width:min(92vw,60vh);height:min(92vw,60vh);background:#1b1b1f;border-radius:12px}
+  .pad{direction:ltr;display:grid;grid-template-columns:repeat(3,72px);gap:6px;justify-content:center;margin-top:10px}
+  button{height:52px;font-size:22px;border:0;border-radius:12px;background:#2a2a31;color:#fff}
+</style>
+</head>
+<body>
+<h3>🐍 النقاط: <span id="score">0</span></h3>
+<canvas id="c" width="400" height="400"></canvas>
+<div class="pad">
+  <span></span><button data-d="0,-1">▲</button><span></span>
+  <button data-d="-1,0">◀</button><button id="again">↻</button><button data-d="1,0">▶</button>
+  <span></span><button data-d="0,1">▼</button><span></span>
+</div>
+<script>
+const N = 20, S = 20;
+const ctx = document.getElementById('c').getContext('2d');
+let snake, dir, next, food, score, over;
+
+function place() {
+  do food = [Math.random() * N | 0, Math.random() * N | 0];
+  while (snake.some(([x, y]) => x === food[0] && y === food[1]));
+}
+function reset() {
+  snake = [[10, 10], [9, 10], [8, 10]];
+  dir = next = [1, 0];
+  score = 0; over = false;
+  document.getElementById('score').textContent = 0;
+  place(); draw();
+}
+function turn(x, y) {
+  if (x !== -dir[0] || y !== -dir[1]) next = [x, y];
+}
+function draw() {
+  ctx.clearRect(0, 0, 400, 400);
+  ctx.fillStyle = '#e5484d';
+  ctx.fillRect(food[0] * S + 2, food[1] * S + 2, S - 4, S - 4);
+  snake.forEach(([x, y], i) => {
+    ctx.fillStyle = i ? '#3fb950' : '#7ee787';
+    ctx.fillRect(x * S + 1, y * S + 1, S - 2, S - 2);
+  });
+  if (over) {
+    ctx.fillStyle = '#fff'; ctx.font = '28px sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText('خسرت! اضغط ↻', 200, 200);
+  }
+}
+function step() {
+  if (over) return;
+  dir = next;
+  const head = [snake[0][0] + dir[0], snake[0][1] + dir[1]];
+  const eat = head[0] === food[0] && head[1] === food[1];
+  const body = eat ? snake : snake.slice(0, -1);
+  if (head.some(v => v < 0 || v >= N) || body.some(([x, y]) => x === head[0] && y === head[1])) {
+    over = true; return draw();
+  }
+  snake.unshift(head);
+  if (eat) { document.getElementById('score').textContent = ++score; place(); } else snake.pop();
+  draw();
+}
+document.querySelectorAll('[data-d]').forEach(b => b.onpointerdown = () => turn(...b.dataset.d.split(',').map(Number)));
+document.getElementById('again').onclick = reset;
+const keys = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] };
+onkeydown = e => keys[e.key] && turn(...keys[e.key]);
+let start;
+const c = document.getElementById('c');
+c.ontouchstart = e => start = e.touches[0];
+c.ontouchend = e => {
+  const t = e.changedTouches[0], dx = t.clientX - start.clientX, dy = t.clientY - start.clientY;
+  if (Math.max(Math.abs(dx), Math.abs(dy)) < 20) return;
+  Math.abs(dx) > Math.abs(dy) ? turn(Math.sign(dx), 0) : turn(0, Math.sign(dy));
+};
+// تطبيق مصغر: ملء الشاشة، والسحب لتحت مايقفلش اللعبة
+const app = window.Telegram && window.Telegram.WebApp;
+if (app) {
+  app.ready();
+  app.expand();
+  if (app.disableVerticalSwipes) app.disableVerticalSwipes();
+}
+reset();
+setInterval(step, 140);
+</script>
+</body>
+</html>
